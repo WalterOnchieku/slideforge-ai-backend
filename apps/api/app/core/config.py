@@ -10,7 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Resolve the repository root from this file's location.
@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     # CORS
     cors_origins: str = "http://localhost:3000"
 
+    # Database
+    database_url: SecretStr = Field(repr=False)
+
     @field_validator("api_v1_prefix")
     @classmethod
     def validate_api_prefix(cls, value: str) -> str:
@@ -51,6 +54,17 @@ class Settings(BaseSettings):
             raise ValueError("API_V1_PREFIX must start with '/'")
 
         return value.rstrip("/")
+
+    @field_validator("database_url")
+    @classmethod
+    def validate_database_url(cls, value: SecretStr) -> SecretStr:
+        """Ensure the database URL uses the async PostgreSQL driver."""
+        database_url = value.get_secret_value()
+
+        if not database_url.startswith("postgresql+asyncpg://"):
+            raise ValueError("DATABASE_URL must use the postgresql+asyncpg driver")
+
+        return value
 
     @property
     def cors_origin_list(self) -> list[str]:

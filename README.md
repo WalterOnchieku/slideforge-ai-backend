@@ -10,13 +10,28 @@ Users can describe a presentation, upload supporting documents, optionally condu
 
 ## Project Status
 
-**Current phase:** Backend development  
-**Current milestone:** B0 — Repository and Environment Setup  
-**Implementation status:** Initial setup
+**Current phase:** Backend development
+**Current milestone:** B2 — Database Foundation
+**Implementation status:** B0 and B1 complete; B2 foundation implemented and verified, with schema and migration work remaining.
 
-The project is being developed incrementally, with architecture, implementation milestones, and acceptance criteria documented in:
+The project is being developed incrementally. Architecture, implementation milestones, acceptance criteria, and the development history are maintained in:
 
 `slideforge_ai_backend_development_plan.md`
+
+### Verified implementation
+
+- B0 repository and development environment established.
+- B1 FastAPI application, configuration, API versioning, logging, and health-check foundation implemented.
+- PostgreSQL 16 running locally through Docker Compose.
+- SQLAlchemy asynchronous engine and `asyncpg` driver configured.
+- Reusable asynchronous session factory and request-scoped FastAPI database dependency implemented.
+- Transaction handling verified, including rollback behavior.
+- FastAPI lifespan disposes of the database engine during application shutdown.
+- Application and database health endpoints implemented.
+- **Automated test suite: 13 tests passing.**
+- Ruff lint and formatting checks passing.
+
+B2 remains in progress. Alembic configuration, domain models, initial migration, constraint verification, and migration downgrade testing have not yet been completed.
 
 ---
 
@@ -46,10 +61,11 @@ The planned platform will support:
 
 - Python 3.12+
 - FastAPI
-- Pydantic
-- SQLAlchemy 2.x
-- PostgreSQL
-- Alembic
+- Pydantic v2 and Pydantic Settings
+- SQLAlchemy 2.x (asynchronous)
+- PostgreSQL 16
+- `asyncpg`
+- Alembic (planned for B2 migration implementation)
 
 ### AI and Background Processing
 
@@ -70,14 +86,16 @@ The planned platform will support:
 - Tailwind CSS
 - Motion
 
-### Infrastructure
+### Infrastructure and Quality
 
 - Docker
 - Docker Compose
 - Local filesystem storage during development
 - S3-compatible object storage for production
+- pytest
+- Ruff
 
-Technology choices may evolve as implementation progresses.
+Technology choices may evolve as implementation progresses. Dependencies are pinned in the API requirements files.
 
 ---
 
@@ -121,9 +139,13 @@ Node.js Renderer
 
 The presentation specification will be the source of truth for generated presentations. Both the browser editor and rendering service will operate against this structured representation.
 
+The primary API uses an asynchronous SQLAlchemy database layer. Request-scoped sessions are supplied through a FastAPI dependency. Transaction boundaries are controlled by the service layer rather than automatically committing at the end of every request.
+
 ---
 
 ## Repository Structure
+
+The target monorepo structure is:
 
 ```text
 slideforge-ai/
@@ -131,8 +153,14 @@ slideforge-ai/
 ├── apps/
 │   ├── api/
 │   │   ├── app/
-│   │   ├── migrations/
+│   │   │   ├── api/
+│   │   │   ├── core/
+│   │   │   └── db/
+│   │   ├── migrations/              # To be configured in B2
 │   │   ├── tests/
+│   │   │   ├── unit/
+│   │   │   └── integration/
+│   │   ├── requirements/
 │   │   └── Dockerfile
 │   │
 │   └── renderer/
@@ -151,13 +179,13 @@ slideforge-ai/
 │   ├── api/
 │   └── decisions/
 │
+├── docker-compose.yml
 ├── .env.example
 ├── .gitignore
-├── docker-compose.yml
 └── README.md
 ```
 
-Directories will be introduced progressively as their corresponding milestones begin.
+Directories will be introduced progressively as their corresponding milestones begin. The actual current API layout is documented in the living backend development plan.
 
 ---
 
@@ -187,92 +215,103 @@ git --version
 
 ## Local Development Setup
 
-### 1. Clone or initialize the repository
+The current backend workspace is located at:
 
-```bash
-git clone <repository-url>
-cd slideforge-ai
+```text
+~/saas/slideforge_ai/backend
 ```
 
-If developing from a newly initialized local repository, navigate to its root directory instead.
-
-### 2. Create the Python virtual environment
+### 1. Activate the existing virtual environment
 
 ```bash
-cd apps/api
-
-python3.12 -m venv .venv
-
-source .venv/bin/activate
-
-python -m pip install --upgrade pip
+cd ~/saas/slideforge_ai/backend
+source venv/bin/activate
 ```
 
-### 3. Install initial backend dependencies
+### 2. Install backend dependencies
+
+Development dependencies are managed through requirement files:
 
 ```bash
-pip install fastapi uvicorn
-pip install pydantic pydantic-settings
-pip install sqlalchemy psycopg
-pip install alembic
-pip install redis celery
-pip install python-multipart httpx email-validator
-pip install pytest pytest-asyncio ruff
+pip install -r apps/api/requirements/development.txt
+pip check
 ```
 
-Dependencies will be refined and pinned as development progresses.
+The dependency files are organized as follows:
 
-### 4. Configure environment variables
+- `base.txt` — runtime dependencies.
+- `development.txt` — base dependencies plus testing and code-quality tools.
+- `production.txt` — production runtime dependencies.
 
-From the repository root:
+### 3. Configure environment variables
+
+The backend uses a root `.env` file and a corresponding `.env.example`.
+
+Keep real credentials in `.env`. Never commit `.env` or paste secrets into issue reports or logs.
+
+### 4. Start PostgreSQL
+
+From the backend root:
 
 ```bash
-cp .env.example .env
+docker compose up -d db
+docker compose ps
 ```
 
-Update `.env` with the appropriate local database credentials, ports, and secrets.
+The current local PostgreSQL service uses host port `5434` and container port `5432`. Database credentials are defined in the local environment file; do not place real credentials in this README.
 
-Never commit `.env`.
-
-### 5. Start infrastructure
-
-Docker Compose configuration will be added during the infrastructure setup milestone.
-
-Once available, the development environment will be started using:
-
-```bash
-docker compose up -d
-```
+Do not remove Docker volumes or reset the database as a routine troubleshooting step.
 
 ---
 
-## Development Commands
+## Running the API
 
-Run the FastAPI application from `apps/api`:
-
-```bash
-uvicorn app.main:app --reload
-```
-
-Run tests:
+Run these commands from the backend root with the virtual environment activated:
 
 ```bash
-pytest
+cd ~/saas/slideforge_ai/backend
+
+PYTHONPATH=apps/api uvicorn app.main:app --reload
 ```
 
-Run linting:
+The API exposes:
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /` | Basic application status |
+| `GET /api/v1/` | API version availability |
+| `GET /health` | Application process health |
+| `GET /health/database` | PostgreSQL connectivity check |
+| `GET /openapi.json` | OpenAPI schema |
+
+The database health endpoint executes a lightweight query and returns HTTP 503 when the database is unavailable. Redis readiness is not yet implemented because Redis integration belongs to a later milestone.
+
+---
+
+## Testing and Code Quality
+
+Run the full test suite from the backend root:
 
 ```bash
-ruff check .
+pytest -v
 ```
 
-Check formatting:
+Run the health-check tests independently:
 
 ```bash
-ruff format --check .
+pytest -v apps/api/tests/integration/test_health.py
 ```
 
-These commands will become fully usable as the corresponding application components are implemented.
+Run Ruff linting and formatting checks:
+
+```bash
+ruff check apps/api/app/ apps/api/tests/
+ruff format --check apps/api/app/ apps/api/tests/
+```
+
+**Latest verified result:** 13 tests passed. Ruff lint and formatting checks also passed at the latest verification checkpoint.
+
+Run these checks again after making changes. A previous passing result does not guarantee that subsequent changes remain valid.
 
 ---
 
@@ -280,9 +319,9 @@ These commands will become fully usable as the corresponding application compone
 
 | Milestone | Description | Status |
 |---|---|---|
-| B0 | Repository and environment setup | In progress |
-| B1 | FastAPI foundation | Pending |
-| B2 | Database foundation | Pending |
+| B0 | Repository and environment setup | Complete |
+| B1 | FastAPI foundation | Complete |
+| B2 | Database foundation | In progress |
 | B3 | Authentication and workspaces | Pending |
 | B4 | Presentation management and versioning | Pending |
 | B5 | File storage and uploads | Pending |
@@ -294,6 +333,18 @@ These commands will become fully usable as the corresponding application compone
 | B11 | Renderer and exports | Pending |
 | B12 | Slide editing API | Pending |
 | B13 | Hardening and deployment | Pending |
+
+### Current B2 work remaining
+
+1. Configure Alembic for the asynchronous SQLAlchemy application.
+2. Ensure Alembic uses the shared declarative metadata and application database configuration safely.
+3. Implement the initial domain models in the planned dependency order.
+4. Generate and carefully review the initial migration.
+5. Apply the migration and verify tables, indexes, foreign keys, uniqueness, and check constraints.
+6. Test migration downgrade and upgrade behavior.
+7. Add appropriate database model and migration tests.
+
+Do not begin B3 until B2 acceptance criteria have been met.
 
 ---
 
