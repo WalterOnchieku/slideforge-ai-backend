@@ -12,7 +12,7 @@ Users can describe a presentation, upload supporting documents, optionally condu
 
 **Current phase:** Backend development
 **Current milestone:** B2 — Database Foundation
-**Implementation status:** B0 and B1 complete; B2 foundation implemented and verified, with schema and migration work remaining.
+**Implementation status:** B0, B1, and B2 complete. B2 implementation, migration lifecycle, schema verification, and automated checks are complete. PR #3 review and merge remain pending.
 
 The project is being developed incrementally. Architecture, implementation milestones, acceptance criteria, and the development history are maintained in:
 
@@ -28,10 +28,16 @@ The project is being developed incrementally. Architecture, implementation miles
 - Transaction handling verified, including rollback behavior.
 - FastAPI lifespan disposes of the database engine during application shutdown.
 - Application and database health endpoints implemented.
+- Alembic configured for the asynchronous SQLAlchemy application, using shared declarative metadata and application settings.
+- **14 SQLAlchemy domain models** implemented across identity/tenancy, presentations, research/evidence, processing, exports, and usage tracking.
+- Initial migration `7996b0cb8196` applied successfully to PostgreSQL.
+- Database schema verified: 14 application tables, 92 constraints, and 64 indexes.
+- Important integrity rules include case-insensitive user-email uniqueness, workspace membership uniqueness, presentation/version ownership, citation evidence-source exclusivity, and export storage-location pairing.
+- SQLAlchemy mappers configure without `SAWarning` warnings.
 - **Automated test suite: 13 tests passing.**
-- Ruff lint and formatting checks passing.
+- Ruff linting, formatting, and dependency checks passing.
 
-B2 remains in progress. Alembic configuration, domain models, initial migration, constraint verification, and migration downgrade testing have not yet been completed.
+B2 technical implementation and verification are complete. The feature branch PR #3 is awaiting review and approval before B3 begins.
 
 ---
 
@@ -65,7 +71,7 @@ The planned platform will support:
 - SQLAlchemy 2.x (asynchronous)
 - PostgreSQL 16
 - `asyncpg`
-- Alembic (planned for B2 migration implementation)
+- Alembic (configured; initial B2 migration applied)
 
 ### AI and Background Processing
 
@@ -156,7 +162,6 @@ slideforge-ai/
 │   │   │   ├── api/
 │   │   │   ├── core/
 │   │   │   └── db/
-│   │   ├── migrations/              # To be configured in B2
 │   │   ├── tests/
 │   │   │   ├── unit/
 │   │   │   └── integration/
@@ -179,6 +184,8 @@ slideforge-ai/
 │   ├── api/
 │   └── decisions/
 │
+├── migrations/                     # Alembic migrations
+├── alembic.ini
 ├── docker-compose.yml
 ├── .env.example
 ├── .gitignore
@@ -321,7 +328,7 @@ Run these checks again after making changes. A previous passing result does not 
 |---|---|---|
 | B0 | Repository and environment setup | Complete |
 | B1 | FastAPI foundation | Complete |
-| B2 | Database foundation | In progress |
+| B2 | Database foundation | Complete — implementation and migration lifecycle verified; PR review pending |
 | B3 | Authentication and workspaces | Pending |
 | B4 | Presentation management and versioning | Pending |
 | B5 | File storage and uploads | Pending |
@@ -334,17 +341,27 @@ Run these checks again after making changes. A previous passing result does not 
 | B12 | Slide editing API | Pending |
 | B13 | Hardening and deployment | Pending |
 
-### Current B2 work remaining
+### B2 implementation completed
 
-1. Configure Alembic for the asynchronous SQLAlchemy application.
-2. Ensure Alembic uses the shared declarative metadata and application database configuration safely.
-3. Implement the initial domain models in the planned dependency order.
-4. Generate and carefully review the initial migration.
-5. Apply the migration and verify tables, indexes, foreign keys, uniqueness, and check constraints.
-6. Test migration downgrade and upgrade behavior.
-7. Add appropriate database model and migration tests.
+- Configured Alembic to use the application's asynchronous database settings and shared SQLAlchemy metadata.
+- Implemented 14 domain models: `User`, `Workspace`, `WorkspaceMember`, `WorkspaceInvitation`, `Theme`, `Presentation`, `PresentationVersion`, `Slide`, `SourceDocument`, `ResearchSource`, `SlideCitation`, `GenerationJob`, `Export`, and `UsageEvent`.
+- Generated and reviewed the initial migration: `7996b0cb8196_b2_initial_database_schema.py`.
+- Applied the migration successfully. `alembic current` reports `7996b0cb8196 (head)`.
+- `alembic check` reports no new upgrade operations.
+- Verified 14 application tables, 92 constraints, and 64 indexes in PostgreSQL.
+- Verified composite foreign keys that ensure presentation versions belong to their parent presentation, including the current-version relationship.
+- Verified case-insensitive user email uniqueness and source/evidence, storage, and workspace integrity constraints.
+- Mapper configuration succeeds with SQLAlchemy warnings treated as errors.
 
-Do not begin B3 until B2 acceptance criteria have been met.
+### B2 verification and handover
+
+- Tested migration upgrade, downgrade to base, and re-upgrade against the isolated PostgreSQL database `slideforge_migration_test`.
+- Confirmed revision `7996b0cb8196` at head and all 14 application tables restored after re-upgrade.
+- Confirmed `alembic check` reports no new upgrade operations.
+- Confirmed Ruff linting, formatting, all 13 automated tests, and `pip check` pass.
+- The normal development database and Docker volume were not reset or modified by the lifecycle test.
+
+B2 technical acceptance is complete. PR #3 review and merge remain pending. Begin B3 after the B2 pull request has been reviewed and merged.
 
 ---
 

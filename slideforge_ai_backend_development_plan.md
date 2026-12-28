@@ -2,9 +2,9 @@
 
 **Document type:** Living implementation and technical planning document
 **Project:** SlideForge AI
-**Version:** 1.1
-**Last updated:** 22 December 2026
-**Current development focus:** Backend first — B2 Database Foundation
+**Version:** 1.3
+**Last updated:** 28 December 2026
+**Current development focus:** B2 complete — pull request review and handover to B3
 **Architecture:** Modular monolith + asynchronous workers + separate rendering service
 
 ---
@@ -473,82 +473,123 @@ These checks must remain distinct.
 
 ## 8.1 Database architecture
 
-Use PostgreSQL with SQLAlchemy 2.x and Alembic.
+Use PostgreSQL 16 with SQLAlchemy 2.x and Alembic.
 
-Establish:
+Implemented foundation:
 
-- Declarative base.
-- Database engine.
-- Session factory.
-- Transaction management.
-- Reusable timestamp conventions.
-- UUID primary keys.
-- Consistent foreign-key naming.
-- Explicit delete behavior.
+- Shared declarative base with a SQLAlchemy metadata naming convention.
+- Asynchronous SQLAlchemy engine using `asyncpg`.
+- Reusable asynchronous session factory and request-scoped FastAPI database dependency.
+- Explicit transaction boundaries and verified rollback behavior.
+- Shared UUID primary-key and timezone-aware UTC timestamp mixins.
+- Explicit foreign-key names and `RESTRICT` delete behavior for retained business history.
+- Alembic async migration environment using the application's settings and shared model metadata.
 
-Use timezone-aware UTC timestamps.
+The database engine is disposed during FastAPI lifespan shutdown. Database credentials are loaded through application settings rather than stored in `alembic.ini`.
 
 ## 8.2 Initial database entities
 
-Create models in this order:
+The initial schema contains 14 SQLAlchemy model classes:
 
-1. `users`
-2. `workspaces`
-3. `workspace_members`
-4. `themes`
-5. `presentations`
-6. `presentation_versions`
-7. `slides`
-8. `source_documents`
-9. `research_sources`
-10. `slide_citations`
-11. `generation_jobs`
-12. `exports`
-13. `usage_events`
+**Identity and tenancy**
+1. `User`
+2. `Workspace`
+3. `WorkspaceMember`
+4. `WorkspaceInvitation`
 
-The initial schema should support the MVP without prematurely introducing complex billing or enterprise collaboration structures.
+**Presentation**
+5. `Theme`
+6. `Presentation`
+7. `PresentationVersion`
+8. `Slide`
 
-## 8.3 Important constraints
+**Research and evidence**
+9. `SourceDocument`
+10. `ResearchSource`
+11. `SlideCitation`
 
-- Normalized user email must be unique.
-- A user must have an authorized relationship to a workspace before accessing its resources.
-- Presentation versions must have unique version numbers per presentation.
-- Slide positions must be unique within a presentation version.
-- A presentation's current version must belong to that presentation.
-- Citations must reference valid sources.
-- Exports must reference the presentation version they were generated from.
-- Job progress must remain within valid bounds.
-- Deletion policies must be explicit.
+**Processing and usage**
+12. `GenerationJob`
+13. `Export`
+14. `UsageEvent`
 
-## 8.4 Alembic
+The global user identity is separate from workspace membership. A user can belong to multiple workspaces, and workspace membership is the authoritative source of workspace role and access. Invitations are email-bound, store only a token hash, and do not permit assignment of the Owner role.
 
-Initialize migrations and create the first migration.
+Themes use a shared table: a null workspace association represents a platform theme; a non-null association represents a workspace-owned theme.
+
+Presentation versions and slides are modeled as version-scoped snapshots. Source citations must identify exactly one evidence source: an uploaded source document or a research source.
+
+## 8.3 Important constraints and integrity rules
+
+Implemented database-level rules include:
+
+- Case-insensitive unique user email index using `lower(email)`.
+- Unique workspace slug.
+- Unique workspace/user membership pair and a constrained membership role.
+- Invitation role and status checks, unique token hash, and supporting lookup indexes.
+- Partial unique indexes for global theme slugs and workspace theme slugs.
+- Unique presentation version number per presentation.
+- Composite foreign key ensuring a presentation's current version belongs to that presentation.
+- Unique slide position within a presentation version.
+- Citation constraint requiring exactly one of `SourceDocument` or `ResearchSource`, with indexes on both source foreign keys.
+- Composite foreign keys ensuring generation-job output versions and export versions belong to the associated presentation.
+- Export storage provider/key pair constraint.
+- Explicit foreign-key delete policies and named check/unique constraints.
+
+Some cross-record business invariants intentionally remain service-layer responsibilities. For example, workspace operations must preserve at least one active Owner, invitation acceptance must verify the authenticated user's verified email, and linked usage resources must belong to the same workspace.
+
+## 8.4 Alembic and initial migration
+
+Alembic is configured at the backend root. Its environment imports the model package so all model metadata is registered before autogeneration. It obtains the database URL from application settings and runs asynchronous online migrations.
+
+The reviewed initial migration is:
+
+`migrations/versions/7996b0cb8196_b2_initial_database_schema.py`
+
+Apply migrations with:
 
 ```bash
-alembic init migrations
-```
-
-Configure Alembic to use the SQLAlchemy metadata.
-
-Create and apply migrations:
-
-```bash
-alembic revision --autogenerate -m "initial database schema"
-
 alembic upgrade head
 ```
 
-Always review autogenerated migrations before applying them.
+Verified database state:
 
-## 8.5 Acceptance criteria
+- `alembic current` reports `7996b0cb8196 (head)`.
+- `alembic heads` reports the same single head.
+- `alembic check` reports no new upgrade operations.
+- PostgreSQL contains 14 application tables plus `alembic_version`.
+- Schema inspection confirmed 92 constraints and 64 indexes.
 
-- [ ] PostgreSQL connection works.
-- [ ] SQLAlchemy session management works.
-- [ ] Alembic migrations work.
-- [ ] Initial tables created.
-- [ ] Constraints verified.
-- [ ] Migration downgrade tested.
-- [ ] Database tests pass.
+The migration was manually reviewed for the circular presentation/current-version relationship. The composite foreign key is created after both related tables exist and is explicitly dropped during downgrade. Do not regenerate or replace this reviewed migration merely to change its revision identifier.
+
+## 8.5 Verification and acceptance criteria
+
+Verified:
+
+- [x] PostgreSQL connection works.
+- [x] SQLAlchemy asynchronous session management works.
+- [x] Alembic asynchronous migration configuration works.
+- [x] Initial migration applied and all 14 application tables created.
+- [x] Constraints, foreign keys, and indexes inspected in PostgreSQL.
+- [x] `alembic check` reports no schema drift.
+- [x] SQLAlchemy mappers configure with `SAWarning` treated as an error.
+- [x] Ruff lint and formatting checks pass.
+- [x] Automated test suite passes (13 tests).
+- [x] `pip check` reports no broken requirements.
+
+Migration lifecycle and technical acceptance:
+
+- [x] Tested migration upgrade, downgrade to base, and re-upgrade against the isolated `slideforge_migration_test` database.
+- [x] Confirmed revision `7996b0cb8196` at head after re-upgrade.
+- [x] Confirmed all 14 application tables were restored.
+- [x] Confirmed `alembic check` reports no new upgrade operations.
+- [x] Completed final B2 technical acceptance and quality checks.
+
+Administrative handover:
+
+- [ ] Review and merge PR #3 after approval.
+
+The normal development database and Docker volume were left untouched by the isolated migration lifecycle test. Begin B3 after PR #3 has been reviewed and merged.
 
 ---
 
@@ -1626,9 +1667,9 @@ Use this section as the authoritative progress tracker.
 
 ## Backend progress
 
-- [ ] B0 — Repository and environment.
-- [ ] B1 — FastAPI foundation.
-- [ ] B2 — Database foundation.
+- [x] B0 — Repository and environment.
+- [x] B1 — FastAPI foundation.
+- [x] B2 — Database foundation (implementation, migration lifecycle, and technical verification complete; PR review pending).
 - [ ] B3 — Authentication and workspaces.
 - [ ] B4 — Presentation management and versioning.
 - [ ] B5 — File storage and uploads.
@@ -1647,73 +1688,56 @@ Only mark a milestone complete after implementation and verification.
 
 # 23. Immediate Next Steps
 
-We begin with B0.
+B0, B1, and B2 technical implementation are complete. The migration lifecycle and final quality checks have passed. PR #3 review and merge are the remaining handover tasks.
 
-### Step 1 — Inspect the environment
+### Step 1 — Review the current migration state
 
-```bash
-python3.12 --version
-docker --version
-docker compose version
-node --version
-npm --version
-```
-
-Check existing containers and occupied database ports before deciding which host port to use.
+From the backend root with the virtual environment activated:
 
 ```bash
-docker ps
+alembic current
+alembic heads
+alembic check
 ```
 
-### Step 2 — Create the repository
+Expected current revision and head:
+
+```text
+7996b0cb8196
+```
+
+### Step 2 — Migration lifecycle verification
+
+Completed against the isolated PostgreSQL database `slideforge_migration_test`, leaving the normal development database and Docker volume untouched.
+
+Verified the upgrade to head, downgrade to base, and re-upgrade to head. Confirmed revision `7996b0cb8196` and all 14 application tables after re-upgrade.
+
+### Step 3 — Final verification
+
+Run:
 
 ```bash
-mkdir -p ~/portfolio/slideforge-ai
-
-cd ~/portfolio/slideforge-ai
-
-git init
+ruff check .
+ruff format --check .
+pytest -q
+pip check
 ```
 
-### Step 3 — Create the initial directories
+Also configure SQLAlchemy mappers with `SAWarning` treated as an error.
 
-```bash
-mkdir -p apps/api/app/core
-mkdir -p apps/api/app/api/v1/endpoints
-mkdir -p apps/api/app/modules
+### Step 4 — Complete B2 handover
 
-mkdir -p apps/api/tests/unit
-mkdir -p apps/api/tests/integration
+B2 implementation and technical acceptance are complete. Final checks passed:
 
-mkdir -p infrastructure/docker
+- `ruff check .`
+- `ruff format --check .` — 38 files already formatted.
+- `pytest -q` — 13 tests passed.
+- `pip check` — no broken requirements.
+- `alembic check` — no new upgrade operations.
 
-mkdir -p docs/architecture
-mkdir -p docs/decisions
-```
+The remaining action is to review PR #3 on GitHub and merge only after review and explicit approval. Keep the unrelated root-level `requirements.txt` out of the commit.
 
-### Step 4 — Create the virtual environment
-
-```bash
-cd apps/api
-
-python3.12 -m venv .venv
-
-source .venv/bin/activate
-
-python -m pip install --upgrade pip
-```
-
-### Step 5 — Establish the initial Git baseline
-
-Create `.gitignore`, `.env.example`, and `README.md`.
-
-Do not commit secrets, virtual environments, generated presentations, uploaded documents or local storage.
-
-### Step 6 — Verify B0
-
-Run the environment checks and confirm that the initial repository structure is correct.
-
-**B0 is complete only when all its acceptance criteria have been met.**
+**Next milestone after PR #3 is merged:** B3 — Authentication and Workspaces.
 
 ---
 
@@ -1817,6 +1841,71 @@ Update this section after every meaningful development session.
 
 ---
 
+### Session: 2026-12-28
+
+**Milestone:** B2 — Database Foundation.
+
+**Objectives:**
+- Complete the initial SQLAlchemy domain model set.
+- Configure and apply the first Alembic migration.
+- Verify PostgreSQL schema integrity and code quality.
+
+**Implemented:**
+- Added 14 SQLAlchemy domain models covering users, workspaces, invitations, themes, presentations, versioned slides, evidence sources, generation jobs, exports, and usage events.
+- Configured Alembic's asynchronous environment to use application settings and shared model metadata.
+- Created and reviewed migration `7996b0cb8196_b2_initial_database_schema.py`.
+- Applied the migration successfully to PostgreSQL.
+- Verified 14 application tables, 92 constraints, and 64 indexes.
+- Verified composite foreign keys for presentation/version ownership, citation source exclusivity, storage pairing, and case-insensitive user email uniqueness.
+- Confirmed mapper configuration succeeds with SQLAlchemy warnings treated as errors.
+
+**Files created or modified:**
+- `alembic.ini`
+- `migrations/env.py`
+- `migrations/script.py.mako`
+- `migrations/versions/7996b0cb8196_b2_initial_database_schema.py`
+- `apps/api/app/models/` (14 model modules plus package initializer)
+- Shared database foundation files under `apps/api/app/db/`
+
+**Commands executed:**
+- Alembic revision generation and review.
+- `alembic upgrade head`
+- `alembic current`
+- `alembic heads`
+- `alembic check`
+- PostgreSQL table, constraint, and index inspection.
+- Ruff, pytest, pip dependency, and mapper-configuration checks.
+
+**Tests and verification:**
+- `ruff check .` — passed.
+- `ruff format --check .` — 38 files already formatted.
+- `pytest -q` — 13 passed.
+- `pip check` — no broken requirements.
+- SQLAlchemy mapper configuration — passed with `SAWarning` treated as an error.
+- Alembic reports revision `7996b0cb8196` at head and no new upgrade operations.
+
+**Decisions made:**
+- Use string columns with named CHECK constraints rather than native PostgreSQL enums for the initial domain states and roles.
+- Use RESTRICT foreign-key behavior to preserve historical business records.
+- Keep workspace Owner invariants and invitation acceptance rules in transactional service logic.
+- Enforce same-presentation version ownership through composite foreign keys.
+- Keep the reviewed initial migration revision stable.
+
+**Issues encountered:**
+- Autogeneration required JSONB server defaults to use explicit PostgreSQL JSONB text expressions.
+- The circular presentation/current-version foreign key required explicit post-table creation and downgrade handling in the migration.
+- Constraint naming collisions were resolved by using distinct names for export and source-document storage uniqueness.
+
+**Remaining work:**
+- B2 migration lifecycle and technical acceptance are complete.
+- Review PR #3 on GitHub; merge only after review and explicit approval.
+- Start B3 after the B2 branch has been merged.
+
+**Next action:**
+- Complete the review of PR #3 (`feature/b2-alembic-schema` into `main`).
+
+---
+
 # 27. Instructions for Continuing Development
 
 This document is the project's implementation reference.
@@ -1859,4 +1948,4 @@ When updating this document:
 - Do not expose credentials or sensitive user data.
 - Do not mark work complete without verification.
 
-**Immediate next milestone: B0 — Repository and Environment Setup.**
+**Immediate next milestone: B2 PR review and merge, then proceed to B3 — Authentication and Workspaces.**
