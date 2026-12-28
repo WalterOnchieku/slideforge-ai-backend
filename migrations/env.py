@@ -8,7 +8,7 @@ database configuration. Supports asynchronous database migrations.
 import asyncio
 from logging.config import fileConfig
 
-import app.models
+import app.models  # noqa: F401
 from alembic import context
 from app.core.config import get_settings
 from app.db import Base
