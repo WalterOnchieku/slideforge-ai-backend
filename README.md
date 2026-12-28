@@ -12,7 +12,7 @@ Users can describe a presentation, upload supporting documents, optionally condu
 
 **Current phase:** Backend development
 **Current milestone:** B2 — Database Foundation
-**Implementation status:** B0 and B1 complete; B2 database foundation implemented, migrated, and schema-verified. Migration downgrade testing and final B2 acceptance remain.
+**Implementation status:** B0, B1, and B2 complete. B2 implementation, migration lifecycle, schema verification, and automated checks are complete. PR #3 review and merge remain pending.
 
 The project is being developed incrementally. Architecture, implementation milestones, acceptance criteria, and the development history are maintained in:
 
@@ -37,7 +37,7 @@ The project is being developed incrementally. Architecture, implementation miles
 - **Automated test suite: 13 tests passing.**
 - Ruff linting, formatting, and dependency checks passing.
 
-B2 remains in progress only while migration downgrade/upgrade testing and final acceptance review are outstanding.
+B2 technical implementation and verification are complete. The feature branch PR #3 is awaiting review and approval before B3 begins.
 
 ---
 
@@ -328,7 +328,7 @@ Run these checks again after making changes. A previous passing result does not 
 |---|---|---|
 | B0 | Repository and environment setup | Complete |
 | B1 | FastAPI foundation | Complete |
-| B2 | Database foundation | In progress — implementation and upgrade verified; downgrade test pending |
+| B2 | Database foundation | Complete — implementation and migration lifecycle verified; PR review pending |
 | B3 | Authentication and workspaces | Pending |
 | B4 | Presentation management and versioning | Pending |
 | B5 | File storage and uploads | Pending |
@@ -353,13 +353,15 @@ Run these checks again after making changes. A previous passing result does not 
 - Verified case-insensitive user email uniqueness and source/evidence, storage, and workspace integrity constraints.
 - Mapper configuration succeeds with SQLAlchemy warnings treated as errors.
 
-### Remaining B2 work
+### B2 verification and handover
 
-1. Test migration downgrade and re-upgrade behavior against the development database, confirming the expected schema transitions.
-2. Add focused database-model or migration tests if required by the final B2 acceptance review.
-3. Complete final documentation and Git review before merging the B2 schema branch.
+- Tested migration upgrade, downgrade to base, and re-upgrade against the isolated PostgreSQL database `slideforge_migration_test`.
+- Confirmed revision `7996b0cb8196` at head and all 14 application tables restored after re-upgrade.
+- Confirmed `alembic check` reports no new upgrade operations.
+- Confirmed Ruff linting, formatting, all 13 automated tests, and `pip check` pass.
+- The normal development database and Docker volume were not reset or modified by the lifecycle test.
 
-Do not begin B3 until B2 acceptance criteria have been met.
+B2 technical acceptance is complete. PR #3 review and merge remain pending. Begin B3 after the B2 pull request has been reviewed and merged.
 
 ---
 

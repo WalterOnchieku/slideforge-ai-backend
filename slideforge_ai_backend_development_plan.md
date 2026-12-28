@@ -2,9 +2,9 @@
 
 **Document type:** Living implementation and technical planning document
 **Project:** SlideForge AI
-**Version:** 1.2
+**Version:** 1.3
 **Last updated:** 28 December 2026
-**Current development focus:** Backend first — B2 Database Foundation final verification
+**Current development focus:** B2 complete — pull request review and handover to B3
 **Architecture:** Modular monolith + asynchronous workers + separate rendering service
 
 ---
@@ -577,12 +577,19 @@ Verified:
 - [x] Automated test suite passes (13 tests).
 - [x] `pip check` reports no broken requirements.
 
-Still outstanding:
+Migration lifecycle and technical acceptance:
 
-- [ ] Test migration downgrade and re-upgrade behavior on a controlled development database.
-- [ ] Complete final B2 acceptance review.
+- [x] Tested migration upgrade, downgrade to base, and re-upgrade against the isolated `slideforge_migration_test` database.
+- [x] Confirmed revision `7996b0cb8196` at head after re-upgrade.
+- [x] Confirmed all 14 application tables were restored.
+- [x] Confirmed `alembic check` reports no new upgrade operations.
+- [x] Completed final B2 technical acceptance and quality checks.
 
-Do not begin B3 until the outstanding migration lifecycle check and B2 acceptance review are complete.
+Administrative handover:
+
+- [ ] Review and merge PR #3 after approval.
+
+The normal development database and Docker volume were left untouched by the isolated migration lifecycle test. Begin B3 after PR #3 has been reviewed and merged.
 
 ---
 
@@ -1662,7 +1669,7 @@ Use this section as the authoritative progress tracker.
 
 - [x] B0 — Repository and environment.
 - [x] B1 — FastAPI foundation.
-- [ ] B2 — Database foundation (implementation and upgrade verified; downgrade/re-upgrade test pending).
+- [x] B2 — Database foundation (implementation, migration lifecycle, and technical verification complete; PR review pending).
 - [ ] B3 — Authentication and workspaces.
 - [ ] B4 — Presentation management and versioning.
 - [ ] B5 — File storage and uploads.
@@ -1681,7 +1688,7 @@ Only mark a milestone complete after implementation and verification.
 
 # 23. Immediate Next Steps
 
-B0 and B1 are complete. B2 implementation and the initial upgrade are complete; the remaining task is to verify the migration lifecycle before closing the milestone.
+B0, B1, and B2 technical implementation are complete. The migration lifecycle and final quality checks have passed. PR #3 review and merge are the remaining handover tasks.
 
 ### Step 1 — Review the current migration state
 
@@ -1699,11 +1706,11 @@ Expected current revision and head:
 7996b0cb8196
 ```
 
-### Step 2 — Plan a controlled downgrade/re-upgrade test
+### Step 2 — Migration lifecycle verification
 
-The initial migration has not yet been tested through downgrade and re-upgrade. Perform this only against a disposable or safely backed-up development database. Do not drop or reset the normal development database or its Docker volume as a routine step.
+Completed against the isolated PostgreSQL database `slideforge_migration_test`, leaving the normal development database and Docker volume untouched.
 
-Before running downgrade, confirm whether the database contains any data that must be retained. Record the current revision and ensure a recoverable backup exists. Then test downgrade to base and upgrade to head in the controlled test environment, verifying the schema at each stage.
+Verified the upgrade to head, downgrade to base, and re-upgrade to head. Confirmed revision `7996b0cb8196` and all 14 application tables after re-upgrade.
 
 ### Step 3 — Final verification
 
@@ -1718,16 +1725,19 @@ pip check
 
 Also configure SQLAlchemy mappers with `SAWarning` treated as an error.
 
-### Step 4 — Close B2
+### Step 4 — Complete B2 handover
 
-After downgrade/re-upgrade verification and final review:
+B2 implementation and technical acceptance are complete. Final checks passed:
 
-- Update the README and this development plan.
-- Review the feature branch diff and ensure only intended files are staged.
-- Keep the unrelated root-level `requirements.txt` out of the commit unless its purpose is separately reviewed and approved.
-- Commit and push the B2 schema branch, open a pull request targeting `main`, and merge only after review and explicit confirmation.
+- `ruff check .`
+- `ruff format --check .` — 38 files already formatted.
+- `pytest -q` — 13 tests passed.
+- `pip check` — no broken requirements.
+- `alembic check` — no new upgrade operations.
 
-**Next milestone after B2 acceptance:** B3 — Authentication and Workspaces.
+The remaining action is to review PR #3 on GitHub and merge only after review and explicit approval. Keep the unrelated root-level `requirements.txt` out of the commit.
+
+**Next milestone after PR #3 is merged:** B3 — Authentication and Workspaces.
 
 ---
 
@@ -1887,12 +1897,12 @@ Update this section after every meaningful development session.
 - Constraint naming collisions were resolved by using distinct names for export and source-document storage uniqueness.
 
 **Remaining work:**
-- Test migration downgrade and re-upgrade against a controlled development database.
-- Complete B2 acceptance review.
-- Review, commit, push, and merge the feature branch through a pull request.
+- B2 migration lifecycle and technical acceptance are complete.
+- Review PR #3 on GitHub; merge only after review and explicit approval.
+- Start B3 after the B2 branch has been merged.
 
 **Next action:**
-- Perform a safe migration downgrade/re-upgrade test in a disposable or backed-up database. Do not reset the normal development database or volume.
+- Complete the review of PR #3 (`feature/b2-alembic-schema` into `main`).
 
 ---
 
@@ -1938,4 +1948,4 @@ When updating this document:
 - Do not expose credentials or sensitive user data.
 - Do not mark work complete without verification.
 
-**Immediate next milestone: B2 — complete controlled migration downgrade/re-upgrade verification, then proceed to B3 — Authentication and Workspaces.**
+**Immediate next milestone: B2 PR review and merge, then proceed to B3 — Authentication and Workspaces.**
